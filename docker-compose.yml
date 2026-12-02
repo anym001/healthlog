@@ -65,7 +65,7 @@ services:
     # This tag is the Grafana version the dashboards are tested against: CI
     # boots it, the docs point here, and Dependabot proposes updates
     # (new majors included) as PRs that CI then tests.
-    image: grafana/grafana:13.3.0
+    image: grafana/grafana:13.3.2
     profiles: [grafana]
     container_name: grafana
     depends_on:
