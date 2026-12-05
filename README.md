@@ -253,7 +253,11 @@ Source Information), every reading names its device — `Apple Watch`, `iPhone`,
 or `Apple Watch|iPhone` for a reading both contributed to — instead of arriving
 as one unnamed stream. The devices take turns minute by minute, so a day's
 total is spread over several sources; HealthLog's daily aggregates add all
-sources of a metric, which is what keeps these totals whole.
+sources of a metric, which is what keeps these totals whole. **Switching the
+setting on or off doubles the overlap day(s):** the next *Default* run re-sends
+the previous day under the new source names, so those minutes are stored twice
+(once unnamed, once per device) until the extra rows are removed
+([#147](https://github.com/anym001/healthlog/issues/147)).
 
 Make sure **Sleep Analysis**, **Heart Rate Variability**, **Resting Heart
 Rate**, **Heart Rate** and **Step Count** are among the selected metrics — they
