@@ -364,7 +364,10 @@ below the ~6-week `analysis.min_overlap` floor), units that diverge from canonic
 workout names that map to no canonical sport (map them via `workouts.type_map`),
 whether `TZ` matches the UTC offsets Health Auto Export stamps on your data, and
 whether new data is still arriving (the last new payload and the newest data point,
-flagged when older than `freshness.max_age_hours`, default 24):
+flagged when older than `freshness.max_age_hours`, default 24), and minutes stored
+twice: off-minute buckets left by *Since Last Sync* next to whole-minute ones, and
+minutes kept both unnamed and under a device name after switching *Enable iOS 27
+Sources* (two device names in one minute are normal and not flagged):
 
 ```bash
 docker exec healthlog healthlog audit
