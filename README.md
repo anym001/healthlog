@@ -251,8 +251,9 @@ expects.
 **iOS 27 sources:** with HAE's *Enable iOS 27 Sources* (Browse → Sources →
 Source Information), every reading names its device — `Apple Watch`, `iPhone`,
 or `Apple Watch|iPhone` for a reading both contributed to — instead of arriving
-as one unnamed stream. The devices take turns minute by minute, so a day's
-total is spread over several sources; HealthLog's daily aggregates add all
+as one unnamed stream. A minute's total is split between the devices that
+contributed to it (one minute can hold rows from several), so a day's total is
+spread over several sources; HealthLog's daily aggregates add all
 sources of a metric, which is what keeps these totals whole. **Switching the
 setting on or off doubles the overlap day(s):** the next *Default* run re-sends
 the previous day under the new source names, so those minutes are stored twice
