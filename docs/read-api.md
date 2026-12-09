@@ -130,7 +130,10 @@ these values compares `model_version` and recomputes.
 
 **Identifiers.** Workouts and State of Mind carry HAE's stable UUIDs. Sleep
 sessions and samples have no stable ID (`rederive-sleep` rebuilds sessions),
-so the API doesn't expose one; consumers key on `(start, source)`.
+so the API doesn't expose one. Consumers key sleep sessions on
+`(sleep_end, source)`, the table's natural key since migration 0011 (HAE's
+re-captures of one night share their end, not their start), and samples on
+`(time, metric, source)`.
 
 ## 7. Request and response conventions
 
