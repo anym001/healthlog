@@ -233,9 +233,32 @@ expects.
 | Aggregate Data | **on** | drastically reduces payload size; with it off, sleep arrives as per-stage segments, which HealthLog folds into nights too |
 | Time grouping | **minutes** | the daily analyses only need a daily grid, but the **Stress** timeline (§ Grafana) reads per-minute heart-rate buckets — hourly grouping gives it only ~24 points/day. Only **Heart Rate** actually needs minutes; see the split-automation option below |
 | Batch Requests | **off** | deltas are small; large one-offs go through the backfill CLI instead |
-| Date range | **Standard** | full previous day + today; catches data Apple finalises late (e.g. sleep stages written after waking). Server-side dedup makes the overlap safe |
+| Date range | **Default** | HAE's label for *the previous day and today up to the run time*. Re-sending yesterday catches data that reaches HealthKit late (Apple Watch readings synced after a delay, sleep stages written after waking); the re-sent buckets land on the same whole-minute timestamps, so ingest dedups them. **Do not use *Since Last Sync*** — see below |
 | Sync cadence | **every 1 hour** | plenty — the analysis runs nightly (`ANALYSIS_CRON`); 5-minute syncs work but are overkill |
 | *Use Localized Units* | **off** | HealthLog normalises units itself; localized units only get flagged |
+
+> **Why not *Since Last Sync*?** It sends only the readings timestamped after
+> the previous run. A reading the Watch syncs to the iPhone later than that —
+> common — is never sent, and daily totals (steps, energy, distance) come out
+> silently low, by thousands of steps on some days. Its per-minute buckets are
+> also stamped from the export's start second (`10:42:18`) rather than the whole
+> minute (`10:42:00`), so a later *Default* or manual export of the same minutes
+> does not dedup against them: switching over, or backfilling across synced days,
+> stores those minutes twice. If you used it, re-import the affected range from a
+> manual export (see [Bulk backfill](#bulk-backfill-full-history)) after removing
+> the off-minute rows ([#147](https://github.com/anym001/healthlog/issues/147)).
+
+**iOS 27 sources:** with HAE's *Enable iOS 27 Sources* (Browse → Sources →
+Source Information), every reading names its device — `Apple Watch`, `iPhone`,
+or `Apple Watch|iPhone` for a reading both contributed to — instead of arriving
+as one unnamed stream. A minute's total is split between the devices that
+contributed to it (one minute can hold rows from several), so a day's total is
+spread over several sources; HealthLog's daily aggregates add all
+sources of a metric, which is what keeps these totals whole. **Switching the
+setting on or off doubles the overlap day(s):** the next *Default* run re-sends
+the previous day under the new source names, so those minutes are stored twice
+(once unnamed, once per device) until the extra rows are removed
+([#147](https://github.com/anym001/healthlog/issues/147)).
 
 Make sure **Sleep Analysis**, **Heart Rate Variability**, **Resting Heart
 Rate**, **Heart Rate** and **Step Count** are among the selected metrics — they
@@ -293,6 +316,14 @@ docker exec healthlog healthlog backfill --dry-run /config/import
 docker exec healthlog healthlog backfill /config/import
 ```
 
+**Check the export before importing.** HAE's *Manual Export* keeps its own
+*Select Health Metrics* selection, separate from the automation's, so an export
+that carries only sleep is easy to make by accident. The dry-run prints counts
+per data type (`metrics=… sleep=… workouts=…`): a multi-week export should show
+tens of thousands of `metrics` rows. Export with the automation's *Summarize
+Data* and *Time Grouping* (minutes), so the buckets line up with what the
+automation sends and re-sent minutes dedup instead of stacking.
+
 Each file is committed on its own; identical re-posts are skipped by content
 hash. An export too large to archive in one piece (Postgres caps a single `jsonb`
 value at 256 MB — e.g. per-second step/energy samples) is split automatically into
@@ -331,8 +362,13 @@ Schedule: `INTRADAY_CRON`, default `15 * * * *` (hourly at :15); set it to
 Before trusting the findings, run a read-only data-quality audit — it reports the
 latest findings snapshot, per-metric coverage (flagging core metrics with no data or
 below the ~6-week `analysis.min_overlap` floor), units that diverge from canonical,
-workout names that map to no canonical sport (map them via `workouts.type_map`), and
-whether `TZ` matches the UTC offsets Health Auto Export stamps on your data:
+workout names that map to no canonical sport (map them via `workouts.type_map`),
+whether `TZ` matches the UTC offsets Health Auto Export stamps on your data, and
+whether new data is still arriving (the last new payload and the newest data point,
+flagged when older than `freshness.max_age_hours`, default 24), and minutes stored
+twice: off-minute buckets left by *Since Last Sync* next to whole-minute ones, and
+minutes kept both unnamed and under a device name after switching *Enable iOS 27
+Sources* (two device names in one minute are normal and not flagged):
 
 ```bash
 docker exec healthlog healthlog audit
@@ -664,7 +700,7 @@ HealthLog can push run outcomes and health alerts to a
 Matrix room). Configure the behaviour under `notify:` in `config.yaml`; the
 **token is the one secret** and comes from the `NOTIFY_TOKEN` environment
 variable (putting it in YAML is rejected). Leave `notify.url` empty to disable.
-Three independent sources can notify, chosen via `notify.events`:
+Four independent sources can notify, chosen via `notify.events`:
 
 - **`analysis`** — the nightly analysis run: a crash always pages; the clean OK
   summary is sent only at `level: always`.
@@ -677,6 +713,12 @@ Three independent sources can notify, chosen via `notify.events`:
   of level.
 - **`ingest`** — an *empty* HAE sync (a payload that produced no rows) always
   pages; each successful sync is reported only at `level: always`.
+- **`freshness`** — no new data for longer than `freshness.max_age_hours`
+  (default 24): no new payload from Health Auto Export, or payloads without any
+  new data point (the Watch hasn't synced). Checked hourly; one alert per gap,
+  and an all-clear once data arrives again. Sent regardless of level. Set the
+  threshold above your HAE sync interval. If your `config.yaml` lists
+  `notify.events` explicitly, add `freshness` there to get it.
 
 Messages carry only counters, metric names and dates — never raw health values.
 Notifications are strictly best-effort: a failed or misconfigured push is
@@ -769,7 +811,7 @@ server {
 
     client_max_body_size 32m;   # nginx default: 1 MB; matches MAX_PAYLOAD_BYTES
 
-    location / {
+    location ~ ^/api/(ingest|health)$ {
         proxy_pass         http://localhost:8000;
         proxy_set_header   Host              $host;
         proxy_set_header   X-Real-IP         $remote_addr;

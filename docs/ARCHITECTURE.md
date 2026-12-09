@@ -62,6 +62,13 @@ file under `/config/state/` and, when the most recent cron slot passed without a
 run (container down at 03:30), runs the analysis immediately on startup — the
 snapshot-replace write makes the extra run idempotent.
 
+A missing sync raises no error anywhere (no request, no failure), so the scheduler
+also runs an hourly **data-freshness check** (`python -m app.freshness`, same
+subprocess pattern): when the last new payload or the newest data point is older
+than `freshness.max_age_hours`, it pushes one alert per gap and an all-clear once
+data arrives again, remembering a sent alert in `/config/state/` like the catch-up
+marker. `healthlog audit` reports the same two timestamps.
+
 | Component | Where | Why |
 |---|---|---|
 | Ingestion (uvicorn) | app container, long-running process | 24/7 intake of HAE POSTs |
@@ -754,6 +761,13 @@ where the test focus sits.
 - **Migrations against real Postgres/TimescaleDB:** a `service` container in CI,
   `alembic upgrade head` from an empty schema — otherwise the DDL only ever runs at the
   end user's the first time.
+- **Dashboard queries:** every SQL query of the shipped Grafana dashboards (panels and
+  query variables) is rendered the way Grafana's PostgreSQL datasource does it
+  (variables, including the quoting of multi-value ones, and the `$__time*` macros) and
+  executed against the migrated schema with the sample payload loaded. A migration that
+  renames or drops something a panel reads fails the suite instead of leaving an empty
+  panel; time-series queries must return a `time` column. A new macro or variable fails
+  until the test knows how to render it.
 - **Smoke:** build the image, boot it with `PUID/PGID` + `/config` mount against a
   TimescaleDB volume created by an older image and taken over by the current one,
   query `/api/health`, check that the entrypoint chowns, both s6 services come up and
@@ -822,9 +836,11 @@ Dependabot PRs pass the same `test.yml` gate as any other PR.
 - **Out of scope, by design:** a dedicated web app, editable user data (trackers,
   diary) and write APIs beyond the HAE ingest. The core stays a single-user data
   pipeline + analysis with no outbound calls. Apps built on top of HealthLog are
-  welcome as **independent projects** in their own repositories, reading through a
-  versioned read-only API rather than the database; they own their storage, their
-  security and any external services they use.
+  welcome as **independent projects** in their own repositories; they own their
+  storage, their security and any external services they use. The database schema
+  is internal, not a contract: it changes with correctness fixes, new HAE data
+  types and performance work, so reading the tables directly is **unsupported** and
+  may break with any release.
 
 ## 11. Methodological pitfalls
 

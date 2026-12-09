@@ -8,17 +8,25 @@ from __future__ import annotations
 
 import datetime as dt
 
+import pytest
+from sqlalchemy import text
+
 from app.audit import (
     AuditReport,
     MetricCoverage,
     UnitAnomaly,
     UnmappedWorkout,
+    _log_report,
     build_coverage,
     check_tz,
+    detect_off_grid,
     detect_unit_anomalies,
     detect_unmapped_workouts,
+    read_sample_integrity,
     summarize_findings,
+    summarize_mixed_sources,
 )
+from app.freshness import assess
 
 REGISTRY = {
     "heart_rate": {"tier": "core", "unit_canonical": "count/min"},
@@ -171,3 +179,111 @@ def test_check_tz_passes_when_offsets_match():
 def test_check_tz_skips_missing_and_malformed_dates():
     check = check_tz([None, "garbage", "2026-07-01 08:00:00 +0200"], "Europe/Vienna")
     assert (check.checked, check.mismatched) == (1, 0)
+
+
+# --- Freshness ----------------------------------------------------------------
+
+
+def _freshness_report(payload_age_h: float, sample_age_h: float) -> AuditReport:
+    now = dt.datetime(2026, 11, 10, 12, 0, tzinfo=dt.UTC)
+    f = assess(now - dt.timedelta(hours=payload_age_h), now - dt.timedelta(hours=sample_age_h), now, 24)
+    return AuditReport(min_overlap=42, freshness=f, local_tz="Europe/Vienna")
+
+
+@pytest.mark.parametrize(
+    ("payload_age", "sample_age", "level", "text"),
+    [
+        (2, 3, "INFO", "within 24 h"),
+        (30, 30, "WARNING", "no new payload for more than 24 h"),
+        (1, 30, "WARNING", "no new data point for more than 24 h"),
+    ],
+)
+def test_audit_reports_freshness(caplog, payload_age, sample_age, level, text):
+    with caplog.at_level("INFO", logger="healthlog.audit"):
+        _log_report(_freshness_report(payload_age, sample_age))
+    lines = [r for r in caplog.records if r.getMessage().startswith("freshness:")]
+    assert len(lines) == 1 and lines[0].levelname == level and text in lines[0].getMessage()
+
+
+# --- Sample integrity ----------------------------------------------------------
+
+
+def test_detect_off_grid_flags_off_minute_rows_on_minute_grouped_days():
+    rows = [
+        ("step_count", _d("2026-11-30"), 1200, 1500),  # 300 off-minute next to the grid
+        ("step_count", _d("2026-12-01"), 1300, 1310),
+        ("step_count", _d("2026-12-02"), 1400, 1400),  # clean
+        ("heart_rate", _d("2026-11-30"), 900, 901),
+    ]
+    out = detect_off_grid(rows)
+    assert [o.metric for o in out] == ["step_count", "heart_rate"]
+    s = out[0]
+    assert (s.rows, s.days, s.first_day, s.last_day) == (310, 2, _d("2026-11-30"), _d("2026-12-01"))
+
+
+def test_detect_off_grid_ignores_raw_readings_and_tiny_days():
+    rows = [
+        ("step_count", _d("2026-10-01"), 369, 21934),  # raw readings: ~1/60 on :00 by chance
+        ("walking_speed", _d("2026-10-01"), 0, 40),  # all off-minute, no grid to be off
+        ("stair_speed_up", _d("2026-10-01"), 2, 6),  # too few rows to judge
+    ]
+    assert detect_off_grid(rows) == []
+
+
+def test_summarize_mixed_sources_aggregates_per_metric():
+    rows = [
+        ("heart_rate", _d("2026-10-14"), 400),
+        ("heart_rate", _d("2026-10-15"), 9),
+        ("dietary_water", _d("2026-10-14"), 4),
+        ("step_count", _d("2026-10-14"), 0),
+    ]
+    out = summarize_mixed_sources(rows)
+    assert [(m.metric, m.minutes, m.days) for m in out] == [("heart_rate", 409, 2), ("dietary_water", 4, 1)]
+
+
+def test_audit_reports_sample_integrity(caplog):
+    report = AuditReport(
+        min_overlap=42,
+        off_grid=detect_off_grid([("step_count", _d("2026-11-30"), 1200, 1500)]),
+        mixed_sources=summarize_mixed_sources([("heart_rate", _d("2026-10-14"), 400)]),
+    )
+    with caplog.at_level("INFO", logger="healthlog.audit"):
+        _log_report(report)
+    samples = [r for r in caplog.records if r.getMessage().startswith("samples:")]
+    warn = [r.getMessage() for r in samples if r.levelname == "WARNING"]
+    assert len(warn) == 2
+    assert "300 off-minute" in warn[0] and "400 minute(s)" in warn[1]
+    assert any("max_tuples_decompressed_per_dml_transaction" in r.getMessage() for r in caplog.records)
+
+
+def test_audit_reports_clean_samples(caplog):
+    with caplog.at_level("INFO", logger="healthlog.audit"):
+        _log_report(AuditReport(min_overlap=42))
+    lines = [r for r in caplog.records if r.getMessage().startswith("samples:")]
+    assert len(lines) == 2 and all(r.levelname == "INFO" for r in lines)
+
+
+def _row(db, time: str, source: str, metric: str = "step_count") -> None:
+    db.execute(
+        text("INSERT INTO metric_samples (time, metric, source, qty) VALUES (:t, :m, :s, 1)"),
+        {"t": dt.datetime.fromisoformat(time), "m": metric, "s": source},
+    )
+
+
+def test_read_sample_integrity_against_the_database(db):
+    # A minute-grouped day: twelve whole minutes, plus one Since-Last-Sync bucket
+    # (10:42:18) that does not dedup against the 10:42:00 one.
+    for minute in range(30, 42):
+        _row(db, f"2026-03-10T10:{minute:02d}:00+00:00", "")
+    _row(db, "2026-03-10T10:42:18+00:00", "")
+    # iOS 27 switch-over: the same minute stored unnamed and under a device name.
+    _row(db, "2026-03-11T09:00:00+00:00", "", metric="heart_rate")
+    _row(db, "2026-03-11T09:00:00+00:00", "Apple Watch", metric="heart_rate")
+    # Two named sources splitting one minute: normal, not flagged.
+    _row(db, "2026-03-11T09:01:00+00:00", "Apple Watch", metric="heart_rate")
+    _row(db, "2026-03-11T09:01:00+00:00", "Apple Watch|iPhone", metric="heart_rate")
+
+    off_grid, mixed = read_sample_integrity(db, "UTC")
+
+    assert [(o.metric, o.rows, o.days, o.first_day) for o in off_grid] == [("step_count", 1, 1, _d("2026-03-10"))]
+    assert [(m.metric, m.minutes, m.first_day) for m in mixed] == [("heart_rate", 1, _d("2026-03-11"))]
