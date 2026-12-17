@@ -21,6 +21,27 @@
     `.sha256` files).
 - `main` and `dev` are protected (PR required, green checks, no force pushes).
 
+## Security rebuilds
+
+The latest release image (`:X.Y.Z` + `:latest`) is rebuilt in place when its
+base image (`python:3.x-slim`) gets a new build upstream or Debian security
+updates are pending inside the published image. `image-freshness.yml` checks
+both (logic in [`anym001/ci-workflows`](https://github.com/anym001/ci-workflows);
+dispatched externally because GitHub disables scheduled workflows in inactive
+repositories) and dispatches `build.yml` with `VERSION=<release tag>` and
+`REBUILD=true`:
+
+- same code (checked out from the tag), fresh base image, `apt-get upgrade`,
+  no layer cache;
+- no test run (the tag already passed at release time; the reusable
+  `test.yml` would test the dispatching branch, not the tag) and no new
+  GitHub release;
+- the tag keeps its version, only its digest changes — pulling the same
+  `:X.Y.Z` again picks up the security fixes.
+
+Manual rebuild: Actions → `build.yml` → *Run workflow* → `VERSION` = release
+tag. The workflows take effect from `main`, i.e. after the next release PR.
+
 ## Checks (must be green before merge)
 
 `test.yml` runs on every PR and is reused by the build workflows:
