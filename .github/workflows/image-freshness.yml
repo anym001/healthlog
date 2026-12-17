@@ -1,0 +1,24 @@
+name: Image freshness
+
+# Rebuilds the latest release image when its base image (python:3.x-slim,
+# i.e. Python + Debian) was refreshed upstream or Debian security updates are
+# pending inside it. Logic lives in anym001/ci-workflows. Dispatched from the
+# homeserver (GitHub disables cron after 60 days of repository inactivity).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # dispatch build.yml
+  packages: read   # read labels of the published images on GHCR
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anym001/ci-workflows/actions/image-freshness@fa13fb0992426e35016b03ad51f14402243b0dd8 # v1.0.0
+        with:
+          image: ghcr.io/${{ github.repository }}
+          build-workflow: build.yml
+          # Only the newest release is maintained.
+          track: latest
