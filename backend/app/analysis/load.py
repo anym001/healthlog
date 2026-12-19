@@ -15,6 +15,7 @@ import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..sleep_window import capped_sleep_end
 from .pure import _daily_grid
 
 
@@ -285,14 +286,17 @@ def load_sleep_intervals(
     sleep / time in bed, clamped to ``(0, 1]``, defaulting to ``1.0`` when unknown)
     scales the sleep charge rate; ``sleep_end`` falls back to ``in_bed_end`` and
     the in-bed duration to the timestamp window (mirroring
-    :func:`load_sleep_frame`). Returns tz-aware Timestamp triples, sorted by start.
+    :func:`load_sleep_frame`). An aggregated row whose window spans a merged nap
+    is cut to its recorded sleep + awake time (:mod:`app.sleep_window`), and so
+    is the in-bed duration its efficiency divides by. Returns tz-aware Timestamp
+    triples, sorted by start.
     """
     rows = db.execute(
         text(
             """
             SELECT sleep_start,
                    coalesce(sleep_end, in_bed_end) AS sleep_end,
-                   total_sleep_h, in_bed_h, in_bed_start, in_bed_end
+                   total_sleep_h, awake_h, in_bed_h, in_bed_start, in_bed_end, from_segments
             FROM sleep_sessions
             WHERE sleep_start IS NOT NULL
               AND coalesce(sleep_end, in_bed_end, sleep_start) >= :start
@@ -306,16 +310,19 @@ def load_sleep_intervals(
     for r in rows:
         if r.sleep_end is None:
             continue
+        sleep_end = capped_sleep_end(r.sleep_start, r.sleep_end, r.total_sleep_h, r.awake_h, r.from_segments)
         in_bed_h = r.in_bed_h
         if (in_bed_h is None or in_bed_h <= 0) and r.in_bed_start is not None and r.in_bed_end is not None:
             in_bed_h = (r.in_bed_end - r.in_bed_start).total_seconds() / 3600.0
+            if sleep_end < r.sleep_end:
+                in_bed_h = min(in_bed_h, (sleep_end - r.sleep_start).total_seconds() / 3600.0)
         if in_bed_h and in_bed_h > 0 and r.total_sleep_h is not None:
             eff = float(np.clip(r.total_sleep_h / in_bed_h, 0.0, 1.0))
         else:
             eff = 1.0
         if eff <= 0:
             eff = 1.0
-        intervals.append((pd.Timestamp(r.sleep_start), pd.Timestamp(r.sleep_end), eff))
+        intervals.append((pd.Timestamp(r.sleep_start), pd.Timestamp(sleep_end), eff))
     return intervals
 
 

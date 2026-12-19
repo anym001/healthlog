@@ -181,6 +181,7 @@ def _parse_sleep(point: dict, out: ParsedPayload, segments: list[dict]) -> None:
             "awake_h": _num(point.get("awake")),
             "asleep_h": _num(point.get("asleep")),
             "in_bed_h": _num(point.get("inBed")),
+            "from_segments": False,
         }
     )
 
@@ -272,6 +273,7 @@ def _fold_night(night: list[dict]) -> dict | None:
         "awake_h": hours.get("awake_h"),
         "asleep_h": hours.get("asleep_h"),
         "in_bed_h": _hours(_union_seconds(in_bed)) if in_bed else None,
+        "from_segments": True,
     }
 
 
@@ -758,6 +760,75 @@ def _consolidate_sleep(rows: list[dict]) -> list[dict]:
     return list(best.values())
 
 
+def _sleep_rank(row: dict) -> tuple:
+    """Sort key for :func:`resolve_sleep_overlaps`, larger wins. A night folded
+    from per-stage segments has an exact window and beats an aggregated summary
+    (whose window can span a later nap); then the most total sleep; on a tie a
+    stored row keeps its place, so a replay never churns. The trailing times
+    only make the order deterministic."""
+    return (
+        bool(row.get("from_segments")),
+        _sleep_completeness(row),
+        "id" in row,
+        row["sleep_end"],
+        -row["sleep_start"].timestamp(),
+    )
+
+
+def resolve_sleep_overlaps(rows: list[dict]) -> list[dict]:
+    """Keep at most one of any same-source sessions whose windows overlap. Pure.
+
+    HAE re-sends the previous day on every sync (*Date range: Default*), so a
+    night still in progress at one sync arrives again, longer, at the next: a
+    different ``sleep_end``, so the ``(sleep_end, source)`` key keeps both. Rows
+    are taken greedily by :func:`_sleep_rank`; a row overlapping one already kept
+    from the same source is dropped. A separate nap does not overlap the night
+    and is kept. Rows without a ``sleep_start``/``sleep_end`` window pass through
+    (the key alone de-dupes them). Stored rows carry their ``id``.
+    """
+    windowed = [r for r in rows if r.get("sleep_start") is not None and r.get("sleep_end") is not None]
+    kept: list[dict] = [r for r in rows if r.get("sleep_start") is None or r.get("sleep_end") is None]
+    by_source: dict[str, list[dict]] = {}
+    for r in sorted(windowed, key=_sleep_rank, reverse=True):
+        taken = by_source.setdefault(r.get("source") or "", [])
+        if any(r["sleep_start"] < k["sleep_end"] and k["sleep_start"] < r["sleep_end"] for k in taken):
+            continue
+        taken.append(r)
+        kept.append(r)
+    return kept
+
+
+def _stored_overlapping_sleep(db: Session, rows: list[dict]) -> list[dict]:
+    """Stored sessions of the batch's sources whose window overlaps the batch's
+    span per source, as dicts carrying their ``id``."""
+    spans: dict[str, tuple[dt.datetime, dt.datetime]] = {}
+    for r in rows:
+        if r.get("sleep_start") is None or r.get("sleep_end") is None:
+            continue
+        src = r.get("source") or ""
+        lo, hi = spans.get(src, (r["sleep_start"], r["sleep_end"]))
+        spans[src] = (min(lo, r["sleep_start"]), max(hi, r["sleep_end"]))
+    stored: list[dict] = []
+    cols = (
+        SleepSession.id,
+        SleepSession.sleep_start,
+        SleepSession.sleep_end,
+        SleepSession.source,
+        SleepSession.total_sleep_h,
+        SleepSession.from_segments,
+    )
+    for src, (lo, hi) in spans.items():
+        result = db.execute(
+            sa.select(*cols).where(
+                SleepSession.source == src,
+                SleepSession.sleep_start < hi,
+                SleepSession.sleep_end > lo,
+            )
+        )
+        stored.extend(dict(m) for m in result.mappings())
+    return stored
+
+
 _XMAX_IS_NEW = literal_column("(xmax = 0)")
 
 
@@ -850,15 +921,32 @@ def store_sleep(db: Session, rows: list[dict]) -> int:
     Consolidates on the awakening identity (sleep_end, source): overlapping API
     re-captures of one night collapse to the most complete row, and a partial
     capture arriving after the full one never downgrades it (the WHERE guards
-    the DO UPDATE so only a fuller capture wins). See migration 0011."""
+    the DO UPDATE so only a fuller capture wins). See migration 0011.
+
+    A re-sent night that ends later than the stored one (still in progress at
+    the earlier sync) has a different key, so overlapping same-source sessions
+    are resolved too: the stored loser is deleted, a new loser is skipped (see
+    :func:`resolve_sleep_overlaps`, migration 0029)."""
     sleep_rows = _consolidate_sleep(rows)
+    stored = _stored_overlapping_sleep(db, sleep_rows)
+    kept = resolve_sleep_overlaps(stored + sleep_rows)
+    kept_ids = {id(r) for r in kept}
+    sleep_rows = [r for r in sleep_rows if id(r) in kept_ids]
+    # A stored session beaten by an overlapping new one is deleted, unless the
+    # winner shares its (sleep_end, source): that one is upgraded in place below.
+    upgraded = {(r.get("sleep_end"), r.get("source")) for r in sleep_rows}
+    losers = [r["id"] for r in stored if id(r) not in kept_ids and (r["sleep_end"], r["source"]) not in upgraded]
+    if losers:
+        db.execute(sa.delete(SleepSession).where(SleepSession.id.in_(losers)))
     return _upsert(
         db,
         SleepSession,
         sleep_rows,
         set_keys=[k for k in (sleep_rows[0] if sleep_rows else ()) if k not in ("sleep_end", "source")],
+        # Same order as _sleep_rank: segments beat a summary, then more sleep.
         where=lambda s: (
-            sa.func.coalesce(s.excluded.total_sleep_h, -1.0) > sa.func.coalesce(SleepSession.total_sleep_h, -1.0)
+            sa.tuple_(s.excluded.from_segments, sa.func.coalesce(s.excluded.total_sleep_h, -1.0))
+            > sa.tuple_(SleepSession.from_segments, sa.func.coalesce(SleepSession.total_sleep_h, -1.0))
         ),
         constraint="uq_sleep_sessions",
     )

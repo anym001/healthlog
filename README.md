@@ -230,7 +230,7 @@ expects.
 | Health metrics | *All* is fine | unknown metrics are accepted and auto-registered as `secondary` |
 | Export format | **JSON** | CSV is **not** parsed |
 | Export version | **v2** | the parser targets HAE v2 payloads |
-| Aggregate Data | **on** | drastically reduces payload size; with it off, sleep arrives as per-stage segments, which HealthLog folds into nights too |
+| Aggregate Data | **on** | drastically reduces payload size; with it off, sleep arrives as per-stage segments, which HealthLog folds into nights too. For sleep itself, off is more exact — see *Sleep export* below |
 | Time grouping | **minutes** | the daily analyses only need a daily grid, but the **Stress** timeline (§ Grafana) reads per-minute heart-rate buckets — hourly grouping gives it only ~24 points/day. Only **Heart Rate** actually needs minutes; see the split-automation option below |
 | Batch Requests | **off** | deltas are small; large one-offs go through the backfill CLI instead |
 | Date range | **Default** | HAE's label for *the previous day and today up to the run time*. Re-sending yesterday catches data that reaches HealthKit late (Apple Watch readings synced after a delay, sleep stages written after waking); the re-sent buckets land on the same whole-minute timestamps, so ingest dedups them. **Do not use *Since Last Sync*** — see below |
@@ -277,6 +277,26 @@ exported by both automations collides where the bucket times coincide (the :00
 bucket flip-flops between a minute value and the whole-hour aggregate, and a
 sum metric like steps double-counts on the minutes in between) — the sets must
 not overlap.
+
+**Sleep export (recommended):** with *Aggregate Data* on, HAE sends one sleep
+summary per day, from the first asleep moment to the last. A nap a few hours after
+waking is folded into the night: a 7.0 h night ending at 06:05 plus a 1.0 h nap
+becomes one 8.0 h "night" ending at 13:50, and no reader can split it again
+(efficiency drops, the Body Battery would charge all morning). Per-stage segments
+carry exact times, and HealthLog splits them into separate sleep periods wherever
+the gap exceeds 3 h. So export sleep from its own automation with the same settings
+as above, changing only:
+
+| Setting | Value | Why |
+|---|---|---|
+| Health metrics | **Sleep Analysis** only | deselect it from the main automation, so the two don't send the same nights |
+| Aggregate Data | **off** | per-stage segments with exact times — a few dozen points per night |
+
+Either shape is safe to mix during the switch: a night from segments replaces an
+overlapping aggregated one, never the other way round. A night re-sent by a later
+sync (still in progress at the earlier one) replaces the shorter capture as well.
+Past aggregated nights stay as they are; the Body Battery cuts their window to the
+recorded sleep + awake time, and `healthlog audit` counts how many hold a merged nap.
 
 **Workouts (optional):** the Health-Metrics automation does not include workouts.
 To capture them, add a **second** REST API automation with the **same settings as
@@ -368,7 +388,8 @@ whether new data is still arriving (the last new payload and the newest data poi
 flagged when older than `freshness.max_age_hours`, default 24), and minutes stored
 twice: off-minute buckets left by *Since Last Sync* next to whole-minute ones, and
 minutes kept both unnamed and under a device name after switching *Enable iOS 27
-Sources* (two device names in one minute are normal and not flagged):
+Sources* (two device names in one minute are normal and not flagged), and sleep
+sessions whose aggregated window holds a merged nap (see *Sleep export*):
 
 ```bash
 docker exec healthlog healthlog audit
