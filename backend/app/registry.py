@@ -386,6 +386,28 @@ METRIC_REGISTRY: dict[str, MetricSpec] = {
         "value_min": 0,
         "value_max": 1000,
     },
+    # Two more stubs from real exports. Alcohol is a daily intake (standard
+    # drinks), so `sum` stays. Underwater temperature (Apple Watch, while
+    # submerged) is a per-reading value like wrist temperature: a daily sum
+    # grows with the number of readings, so it is a daily mean.
+    "alcohol_consumption": {
+        "display_name": "Alcoholic Beverages",
+        "unit_canonical": "count",
+        "agg_default": "sum",
+        "category": "nutrition",
+        "tier": "secondary",
+        "value_min": 0,
+        "value_max": 50,
+    },
+    "underwater_temperature": {
+        "display_name": "Underwater Temperature",
+        "unit_canonical": "degC",
+        "agg_default": "avg",
+        "category": "environment",
+        "tier": "secondary",
+        "value_min": -5,
+        "value_max": 45,
+    },
 }
 
 # Routed to sleep_sessions, never metric_samples.

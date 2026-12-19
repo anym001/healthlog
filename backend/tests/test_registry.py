@@ -44,6 +44,17 @@ def test_summing_metrics_use_sum_aggregate():
         assert METRIC_REGISTRY[metric]["agg_default"] == "sum"
 
 
+def test_per_reading_temperatures_use_avg_aggregate():
+    # A daily sum of temperature readings grows with the number of readings.
+    for metric in ("apple_sleeping_wrist_temperature", "underwater_temperature"):
+        assert METRIC_REGISTRY[metric]["agg_default"] == "avg"
+
+
+def test_intakes_use_sum_aggregate():
+    for metric in ("caffeine", "dietary_water", "alcohol_consumption"):
+        assert METRIC_REGISTRY[metric]["agg_default"] == "sum"
+
+
 def test_resting_heart_rate_uses_min_aggregate():
     assert METRIC_REGISTRY["resting_heart_rate"]["agg_default"] == "min"
 
