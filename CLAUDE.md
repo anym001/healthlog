@@ -41,7 +41,8 @@ local LLM. Everything runs on the user's own hardware — no external calls.
     canonical slugs)
   - `appconfig.py` — `config.yaml` model; `config.py` — env-var `Settings`
   - `notify.py`, `audit.py`, `freshness.py` (is new data still arriving; hourly
-    check + audit section), `diagnostics.py`, `rederive.py`,
+    check + audit section), `sleep_window.py` (merged-nap detection/cap for
+    aggregated sleep windows), `diagnostics.py`, `rederive.py`,
     `stress_backfill.py`, `body_battery_backfill.py`, `backfill.py`, `scheduler.py`
   - startup steps run by the s6 `migrate` oneshot: `db_extensions.py` (TimescaleDB
     update), `db_settings.py` (`TZ` → `app_settings`)

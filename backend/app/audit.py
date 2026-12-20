@@ -7,7 +7,7 @@ those tests cannot see is the real database: whether enough clean history has
 actually accumulated, whether stored units drifted from their canonical form,
 and whether the last pipeline run produced anything.
 
-The scan is **read-only** and reports seven things:
+The scan is **read-only** and reports eight things:
 
 1. **Findings snapshot** — total and per-kind counts of the latest ``findings``
    batch, with the run timestamp. Zero findings is surfaced loudly: a silent
@@ -35,6 +35,11 @@ The scan is **read-only** and reports seven things:
    re-sends), and minutes holding both an unnamed row and a named-source row
    (toggling *Enable iOS 27 Sources* re-sends the overlap under the other
    naming). Two named sources in one minute are normal and not flagged.
+8. **Sleep windows** — same-source sleep sessions that still overlap (ingest
+   resolves them since #157, so any left are a bug), and aggregated sessions
+   whose window spans far more than their recorded sleep + awake time: HAE's
+   *Aggregate Data* folds a later nap into the night's summary, which no reader
+   can split again. The fix is exporting sleep as per-stage segments.
 
 Usage (one-shot, typically via ``docker exec``)::
 
@@ -44,7 +49,7 @@ Usage (one-shot, typically via ``docker exec``)::
 
 The pure builders (``build_coverage``, ``detect_unit_anomalies``,
 ``summarize_findings``, ``detect_unmapped_workouts``, ``check_tz``, ``detect_off_grid``,
-``summarize_mixed_sources``) take plain rows and no DB,
+``summarize_mixed_sources``, ``summarize_sleep_windows``) take plain rows and no DB,
 so they are unit-tested in the default suite; ``run`` does the SQL and logging.
 """
 
@@ -59,6 +64,7 @@ from dataclasses import dataclass, field
 
 from .cli_support import bootstrap, db_session, module_main
 from .freshness import Freshness, assess, format_local, read_timestamps
+from .sleep_window import SLEEP_WINDOW_SLACK, has_merged_gap
 from .timeutil import offset_mismatches, parse_hae_datetime
 from .workout_types import canonical_workout_type
 
@@ -127,6 +133,18 @@ class MixedSourceMinutes:
 
 
 @dataclass
+class SleepWindowCheck:
+    """Aggregated sleep sessions whose window holds a merged gap (a later nap)."""
+
+    sessions: int = 0
+    merged: int = 0
+    first_day: dt.date | None = None
+    last_day: dt.date | None = None
+    # Same-source session pairs whose windows still overlap.
+    overlapping_pairs: int = 0
+
+
+@dataclass
 class TzCheck:
     """``TZ`` vs the UTC offsets on recent payload timestamps."""
 
@@ -150,6 +168,7 @@ class AuditReport:
     local_tz: str = "UTC"
     off_grid: list[OffGridSamples] = field(default_factory=list)
     mixed_sources: list[MixedSourceMinutes] = field(default_factory=list)
+    sleep_windows: SleepWindowCheck | None = None
 
     @property
     def findings_total(self) -> int:
@@ -327,6 +346,29 @@ def summarize_mixed_sources(rows: Iterable[tuple[str, dt.date, int]]) -> list[Mi
     return sorted(acc.values(), key=lambda m: (-m.minutes, m.metric))
 
 
+def summarize_sleep_windows(
+    rows: Iterable[tuple[dt.datetime | None, dt.datetime | None, float | None, float | None, bool, dt.date | None]],
+    overlapping_pairs: int = 0,
+) -> SleepWindowCheck:
+    """Count aggregated sessions whose window spans a merged gap.
+
+    Rows are ``(sleep_start, sleep_end, total_sleep_h, awake_h, from_segments,
+    sleep_date)``. A window longer than sleep + awake time by more than
+    ``SLEEP_WINDOW_SLACK`` holds a gap the summary cannot place — HAE's
+    aggregated export folds a nap hours after waking into the night's row.
+    """
+    check = SleepWindowCheck(overlapping_pairs=int(overlapping_pairs))
+    for start, end, total, awake, from_segments, day in rows:
+        check.sessions += 1
+        if not has_merged_gap(start, end, total, awake, bool(from_segments)):
+            continue
+        check.merged += 1
+        if day is not None:
+            check.first_day = day if check.first_day is None else min(check.first_day, day)
+            check.last_day = day if check.last_day is None else max(check.last_day, day)
+    return check
+
+
 # ===========================================================================
 # Reporting
 # ===========================================================================
@@ -478,6 +520,31 @@ def _log_report(report: AuditReport) -> None:
             "`SET timescaledb.max_tuples_decompressed_per_dml_transaction = 0;` first in the same session"
         )
 
+    # --- 8. Sleep windows -------------------------------------------------
+    sw = report.sleep_windows
+    if sw is None or sw.sessions == 0:
+        log.info("sleep: no sleep sessions stored yet")
+        return
+    if sw.overlapping_pairs:
+        log.warning(
+            "sleep: %d pair(s) of same-source sessions overlap - ingest should have kept only one; "
+            "run `healthlog rederive-sleep` and report it if they remain (see #157)",
+            sw.overlapping_pairs,
+        )
+    if sw.merged:
+        log.warning(
+            "sleep: %d of %d session(s) (%s .. %s) span more than %d h beyond their sleep + awake time - "
+            "HAE's Aggregate Data folds a later nap into the night's summary, which inflates that night "
+            "and lowers its efficiency. Export sleep with Aggregate Data off (see README, Sleep export)",
+            sw.merged,
+            sw.sessions,
+            sw.first_day,
+            sw.last_day,
+            int(SLEEP_WINDOW_SLACK.total_seconds() // 3600),
+        )
+    if not sw.overlapping_pairs and not sw.merged:
+        log.info("sleep: %d session(s), none overlapping, no merged naps", sw.sessions)
+
 
 # ===========================================================================
 # CLI entry point (DB work lives here, kept out of the pure builders above).
@@ -511,6 +578,23 @@ def read_sample_integrity(db, tz: str) -> tuple[list[OffGridSamples], list[Mixed
         params,
     ).all()
     return detect_off_grid(grid_rows), summarize_mixed_sources(mixed_rows)
+
+
+def read_sleep_windows(db) -> SleepWindowCheck:
+    """Scan ``sleep_sessions`` for leftover same-source overlaps and merged naps."""
+    from sqlalchemy import text
+
+    rows = db.execute(
+        text("SELECT sleep_start, sleep_end, total_sleep_h, awake_h, from_segments, sleep_date FROM sleep_sessions")
+    ).all()
+    pairs = db.execute(
+        text(
+            "SELECT count(*) FROM sleep_sessions a JOIN sleep_sessions b "
+            "ON a.source = b.source AND a.id < b.id "
+            "AND a.sleep_start < b.sleep_end AND b.sleep_start < a.sleep_end"
+        )
+    ).scalar_one()
+    return summarize_sleep_windows(rows, pairs)
 
 
 def run(_args: argparse.Namespace) -> int:
@@ -560,6 +644,7 @@ def run(_args: argparse.Namespace) -> int:
         freshness = assess(*read_timestamps(db, now), now, cfg.freshness.max_age_hours)
 
         off_grid, mixed_sources = read_sample_integrity(db, settings.local_tz)
+        sleep_windows = read_sleep_windows(db)
 
     report = AuditReport(
         min_overlap=min_overlap,
@@ -573,6 +658,7 @@ def run(_args: argparse.Namespace) -> int:
         local_tz=settings.local_tz,
         off_grid=off_grid,
         mixed_sources=mixed_sources,
+        sleep_windows=sleep_windows,
     )
     _log_report(report)
     return 0

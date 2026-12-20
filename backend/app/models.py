@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB, UUID
@@ -82,6 +83,12 @@ class SleepSession(Base):
     keeping genuinely distinct sleep periods (e.g. a nap, with a different end)
     separate. NULLS NOT DISTINCT so a rare NULL ``sleep_end`` still de-dupes on
     replay instead of inserting a second row. See migration 0011.
+
+    A night re-sent by a later sync can also end *later* (still in progress at
+    the first sync), so the key alone keeps both; ``store_sleep`` therefore also
+    resolves same-source sessions whose windows overlap (migration 0029).
+    ``from_segments`` marks rows folded from per-stage segments, whose window is
+    exact; an aggregated summary's window can span a later nap.
     """
 
     __tablename__ = "sleep_sessions"
@@ -105,6 +112,7 @@ class SleepSession(Base):
     awake_h: Mapped[float | None] = mapped_column(Float, nullable=True)
     asleep_h: Mapped[float | None] = mapped_column(Float, nullable=True)
     in_bed_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    from_segments: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class WorkoutTypeGroup(Base):
