@@ -7,6 +7,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://github.com/anym001/healthlog/blob/HEAD/LICENSE)
 [![Release](https://img.shields.io/github/v/release/anym001/healthlog?label=Release)](https://github.com/anym001/healthlog/releases)
 [![GHCR](https://img.shields.io/badge/GHCR-healthlog-2496ED?logo=docker&logoColor=white)](https://github.com/anym001/healthlog/pkgs/container/healthlog)
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-healthlog-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/anym001/healthlog)
 
 **Find out what your Apple Health data says about you, on your own server.**
 HealthLog collects the data from your iPhone and Apple Watch, looks for patterns
@@ -16,7 +17,7 @@ every night, and shows them in Grafana. No cloud, no telemetry.
 
 <sub>All screenshots show synthetic demo data.</sub>
 
-## What you get
+## Features
 
 - **Connections between metrics:** does a hard training day lower your HRV the next
   morning? Correlations with a lag of up to three days, filtered for chance hits.
@@ -42,7 +43,7 @@ every night, and shows them in Grafana. No cloud, no telemetry.
 
 HealthLog is not a medical device. Its findings are statistical hints, not diagnoses.
 
-## What you need
+## Requirements
 
 - A machine that runs Docker, such as a NAS or a home server
 - An iPhone with the
@@ -111,10 +112,10 @@ Images are published to GHCR (`ghcr.io/anym001/healthlog`) and mirrored to Docke
 
 ## Contributing
 
-Questions and ideas are welcome in
-[Discussions](https://github.com/anym001/healthlog/discussions), bugs in
-[Issues](https://github.com/anym001/healthlog/issues). To work on the code, start with
-[`CONTRIBUTING.md`](https://github.com/anym001/healthlog/blob/HEAD/CONTRIBUTING.md).
+Bug reports and pull requests are welcome, pull requests always against `dev`. Start
+with [CONTRIBUTING.md](https://github.com/anym001/healthlog/blob/HEAD/CONTRIBUTING.md).
+Questions and ideas fit best in
+[Discussions](https://github.com/anym001/healthlog/discussions).
 
 ## License
 
@@ -126,4 +127,4 @@ Copyright (C) 2026 anym001
 
 ---
 
-Built with [Claude Code](https://claude.ai/code)
+Built with [Claude Code](https://claude.com/claude-code)
