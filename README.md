@@ -44,7 +44,7 @@ HealthLog is not a medical device. Its findings are statistical hints, not diagn
 
 ## What you need
 
-- A machine that runs Docker, such as a NAS, an Unraid box or a home server
+- A machine that runs Docker, such as a NAS or a home server
 - An iPhone with the
   [Health Auto Export](https://help.healthyapps.dev/de/health-auto-export/automations/rest-api/) app
 - A reverse proxy with TLS, so the iPhone can reach your server
@@ -78,9 +78,7 @@ docker compose --profile grafana up -d         # → http://localhost:3000
 The analysis runs every night at 03:30. To see results right away:
 `docker exec healthlog healthlog analyze`. Correlations need about six weeks of data.
 
-**On Unraid,** install HealthLog from
-[Community Apps](https://ca.unraid.net/apps/healthlog-1uhlk8v1vgt0f7). For plain
-`docker run`, see the
+Prefer plain `docker run` over Compose? See the
 [installation guide](https://github.com/anym001/healthlog/blob/HEAD/docs/installation.md).
 
 ## Documentation

@@ -5,7 +5,7 @@ the plain `docker run` setup, Grafana, the image tags and the reverse proxy.
 
 ## Plain `docker run`
 
-For hosts without Compose (e.g. Unraid, where each container is a template).
+For hosts without Compose, or where each container is managed on its own.
 
 **1. Create the network and start TimescaleDB:**
 
@@ -19,7 +19,7 @@ docker run -d \
   -e POSTGRES_PASSWORD=change-me-strong \
   -e POSTGRES_DB=healthlog \
   -e TIMESCALEDB_TELEMETRY=off \
-  -v /mnt/user/appdata/healthlog-db:/var/lib/postgresql/data \
+  -v /path/to/appdata/healthlog-db:/var/lib/postgresql/data \
   --restart unless-stopped \
   timescale/timescaledb:VERSION   # the exact tag from docker-compose.yml — see docs/operations.md
 ```
@@ -36,14 +36,14 @@ docker run -d \
   -e TZ=Europe/Vienna \
   -e ANALYSIS_CRON='30 3 * * *' \
   -e PUID=1000 -e PGID=1000 \
-  -v /mnt/user/appdata/healthlog:/config \
+  -v /path/to/appdata/healthlog:/config \
   --restart unless-stopped \
   ghcr.io/anym001/healthlog:latest
 ```
 
 The password in `DATABASE_URL` must match `POSTGRES_PASSWORD` above; `INGEST_SECRET`
 is any long random string (`openssl rand -hex 32`); `PUID`/`PGID` own `/config` on
-the host (Unraid: `99` / `100`). See [Configuration](configuration.md#configuration) for every variable.
+the host. See [Configuration](configuration.md#configuration) for every variable.
 
 ## Check health
 
