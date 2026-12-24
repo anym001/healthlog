@@ -23,24 +23,10 @@
 
 ## Security rebuilds
 
-The latest release image (`:X.Y.Z` + `:latest`) is rebuilt in place when its
-base image (`python:3.x-slim`) gets a new build upstream or Debian security
-updates are pending inside the published image. `image-freshness.yml` checks
-both (logic in [`anym001/ci-workflows`](https://github.com/anym001/ci-workflows);
-dispatched externally because GitHub disables scheduled workflows in inactive
-repositories) and dispatches `build.yml` with `VERSION=<release tag>` and
-`REBUILD=true`:
-
-- same code (checked out from the tag), fresh base image, `apt-get upgrade`,
-  no layer cache;
-- no test run (the tag already passed at release time; the reusable
-  `test.yml` would test the dispatching branch, not the tag) and no new
-  GitHub release;
-- the tag keeps its version, only its digest changes — pulling the same
-  `:X.Y.Z` again picks up the security fixes.
-
-Manual rebuild: Actions → `build.yml` → *Run workflow* → `VERSION` = release
-tag. The workflows take effect from `main`, i.e. after the next release PR.
+The latest release image is rebuilt in place when its base image is refreshed or Debian
+security updates are pending. How this works and how to start a rebuild by hand is described
+in [`ci-workflows`](https://github.com/anym001/ci-workflows#what-a-rebuild-does). The build workflow here is `build.yml`; changes to the workflows
+take effect from `main`, i.e. after the next release PR.
 
 ## Checks (must be green before merge)
 
@@ -67,7 +53,7 @@ ruff check . && ruff format --check . && python -m pytest -q
   Keep TimescaleDB-specific DDL guarded so the suite runs on plain Postgres.
 - **Metrics are extensible by design** (see `docs/ARCHITECTURE.md` §4.0): adopting a
   metric is a `metric_registry` row, not a migration.
-- **Money/precision** and other domain rules: see `docs/ARCHITECTURE.md`.
+- **Domain rules** and the reasons behind them: see `docs/ARCHITECTURE.md`.
 
 ## Dependencies
 

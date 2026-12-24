@@ -114,6 +114,8 @@ Images are published to GHCR (`ghcr.io/anym001/healthlog`) and mirrored to Docke
 
 Bug reports and pull requests are welcome, pull requests always against `dev`. Start
 with [CONTRIBUTING.md](https://github.com/anym001/healthlog/blob/HEAD/CONTRIBUTING.md).
+Please report security issues privately, as described in
+[SECURITY.md](https://github.com/anym001/.github/blob/HEAD/SECURITY.md).
 Questions and ideas fit best in
 [Discussions](https://github.com/anym001/healthlog/discussions).
 
