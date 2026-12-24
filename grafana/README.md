@@ -27,14 +27,14 @@ Grafana:
 [`docker-compose.yml`](../docker-compose.yml). CI tests the dashboards against
 exactly that version, and Dependabot proposes updates there, new majors included.
 Grafana migrates its own database on start and cannot go back, so back up its
-data directory (`/mnt/user/appdata/grafana` below) before a version jump.
+data directory (`/path/to/appdata/grafana` below) before a version jump.
 
 With **Docker Compose**, that service is ready to use: create the `grafana_ro`
 user (step 2), set `GRAFANA_ADMIN_PASSWORD` and `GRAFANA_RO_PASSWORD` in `.env`,
 then run `docker compose --profile grafana up -d`. It already provisions the
 datasource and dashboards ([Option B](#option-b--provisioning-recommended)).
 
-Unraid `docker run` example:
+Plain `docker run` example:
 
 ```bash
 docker run -d \
@@ -42,7 +42,7 @@ docker run -d \
   --network health \
   -p 3000:3000 \
   -e GF_SECURITY_ADMIN_PASSWORD=change-me \
-  -e GF_SERVER_ROOT_URL=http://YOUR-UNRAID-IP:3000 \
+  -e GF_SERVER_ROOT_URL=http://YOUR-SERVER-IP:3000 \
   -e GF_ANALYTICS_REPORTING_ENABLED=false \
   -e GF_ANALYTICS_CHECK_FOR_UPDATES=false \
   -e GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false \
@@ -51,7 +51,7 @@ docker run -d \
   -e GF_SNAPSHOTS_EXTERNAL_ENABLED=false \
   -e GF_PLUGINS_PREINSTALL_DISABLED=true \
   -e GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED=true \
-  -v /mnt/user/appdata/grafana:/var/lib/grafana \
+  -v /path/to/appdata/grafana:/var/lib/grafana \
   --restart unless-stopped \
   grafana/grafana:VERSION   # the tag from docker-compose.yml, see above
 ```
@@ -118,7 +118,7 @@ docker run -d \
   --network health \
   -p 3000:3000 \
   -e GF_SECURITY_ADMIN_PASSWORD=change-me \
-  -e GF_SERVER_ROOT_URL=http://YOUR-UNRAID-IP:3000 \
+  -e GF_SERVER_ROOT_URL=http://YOUR-SERVER-IP:3000 \
   -e GF_ANALYTICS_REPORTING_ENABLED=false \
   -e GF_ANALYTICS_CHECK_FOR_UPDATES=false \
   -e GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false \
@@ -128,7 +128,7 @@ docker run -d \
   -e GF_PLUGINS_PREINSTALL_DISABLED=true \
   -e GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED=true \
   -e GRAFANA_RO_PASSWORD=change-me-grafana-ro \
-  -v /mnt/user/appdata/grafana:/var/lib/grafana \
+  -v /path/to/appdata/grafana:/var/lib/grafana \
   -v /path/to/healthlog/grafana/provisioning:/etc/grafana/provisioning:ro \
   -v /path/to/healthlog/grafana/dashboards:/var/lib/grafana/dashboards/healthlog:ro \
   --restart unless-stopped \

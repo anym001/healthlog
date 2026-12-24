@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Guidance for working in this repository — for Claude Code and human contributors
-alike. End-user documentation is in [`README.md`](README.md); the design and
+alike. End-user documentation is in [`README.md`](README.md) (the landing page: what
+it is, screenshots, quick start) and the guides under `docs/`; the design and
 rationale live in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and
 [`docs/workout-analysis.md`](docs/workout-analysis.md).
 
@@ -50,7 +51,7 @@ local LLM. Everything runs on the user's own hardware — no external calls.
 - `backend/tests/` — pytest (parser, idempotency, analysis math, registry, …)
 - `grafana/` — dashboards (JSON) + optional Grafana provisioning (`provisioning/`: datasource + dashboard-provider YAML)
 - `root/etc/s6-overlay/` — s6 service definitions (uvicorn, scheduler, one-shot migrate)
-- `docs/` — architecture & design
+- `docs/` — user guides, architecture & design, README screenshots (`screenshots/`)
 
 ## Commands (run in `backend/`)
 
@@ -90,8 +91,13 @@ local LLM. Everything runs on the user's own hardware — no external calls.
 
 When a change touches the **public surface**, update docs in the *same* PR:
 
-- a new/renamed CLI command, env var, or `config.yaml` key → `README.md`
-  (and `backend/config.example.yaml`);
+- a new/renamed CLI command, env var, or `config.yaml` key → the matching guide:
+  `docs/configuration.md` (and `backend/config.example.yaml`), `docs/analysis.md`,
+  `docs/iphone-export.md`, `docs/narration.md`, `docs/installation.md` or
+  `docs/operations.md`;
+- `README.md` stays short: it is mirrored to Docker Hub, which caps descriptions at
+  25,000 characters, so its links and images must be absolute URLs. The screenshots in
+  `docs/screenshots/` show synthetic data; never commit ones with real health data;
 - a data-model, ingestion, or analysis-method change → `docs/ARCHITECTURE.md`
   (training-load specifics → `docs/workout-analysis.md`).
 

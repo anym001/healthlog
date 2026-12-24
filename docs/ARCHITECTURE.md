@@ -5,8 +5,8 @@
 >
 > This document records the **architecture and the design decisions**: the
 > *why* behind the code (data model, ingestion contract, analysis methodology,
-> privacy bounds). What is implemented and how to use it lives in the README and
-> the code; this is where the reasons live.
+> privacy bounds). What is implemented and how to use it lives in the README, the
+> guides in `docs/` and the code; this is where the reasons live.
 
 ## 1. Core decisions
 
@@ -16,7 +16,7 @@
 - **LLM:** Ollama on a separate machine with enough memory (≈16–32 GB) as an **optional add-on** for plain-text reports; target class 8–14B (e.g. Qwen 2.5 14B)
 - **Data focus:** activity & training, sleep & recovery, vitals
 - **Privacy:** 100% own hardware, no external calls — the LLM stays local too
-- **Deployment target:** Unraid; the app image should be **public-ready**
+- **Deployment target:** any Docker host; the app image should be **public-ready**
   (LinuxServer virtues: PUID/PGID, `/config`, env config) — see §6
 
 ## 2. Target architecture
@@ -27,7 +27,7 @@
 │  (nightly, JSON POST, with secret header over TLS)     │
 └───────────────────────────┬───────────────────────────┘
                             │  HTTPS (reverse proxy)
-┌─ Always-on server (Docker / Unraid) ────────────────────┐
+┌─ Always-on server (Docker) ─────────────────────────────┐
 │  healthlog  (ONE app container, PID 1 = s6-overlay)     │
 │    ├─ service: uvicorn   → FastAPI ingest, 24/7         │
 │    │     validates, archives raw JSON, writes (upsert)  │
@@ -208,7 +208,7 @@ split it. Two mitigations (`app/sleep_window.py`): readers that need the asleep
 *stretch* — the Body Battery's sleep intervals — cut an aggregated window that
 exceeds `total_sleep_h + awake_h` by more than `SLEEP_WINDOW_SLACK` (1 h) to that
 recorded time from `sleep_start`, and `healthlog audit` counts such sessions. The
-real fix is exporting sleep with *Aggregate Data* off (README, *Sleep export*):
+real fix is exporting sleep with *Aggregate Data* off ([`iphone-export.md`](iphone-export.md), *Sleep export*):
 segments carry exact times, and the segment rank lets them replace overlapping
 aggregated rows during the switch. `sleep_nightly`/`sleep_metrics` still read the
 merged row as one night (its efficiency divides by the whole window).
@@ -818,7 +818,7 @@ Five workflows with pinned action SHAs:
   secrets (the token also needs write access for the README sync).
 - Least privilege: `test.yml` has `contents: read`; only `dev.yml`/`build.yml` request
   `packages: write` (resp. `contents: write` for the release) on their own jobs.
-- Platform `linux/amd64` (Unraid target); arm64 can be added on demand (§10).
+- Platform `linux/amd64`; arm64 can be added on demand (§10).
 - **Tests block the push:** a red run prevents `:dev`/`:vX.Y.Z` — a broken commit never
   reaches an image.
 
