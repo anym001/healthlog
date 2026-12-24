@@ -13,5 +13,5 @@
 - [ ] `ruff check .` and `ruff format --check .` pass
 - [ ] `python -m pytest -q` is green
 - [ ] Schema changes ship an Alembic migration (no manual `ALTER TABLE`; Timescale-only DDL guarded)
-- [ ] Documentation updated where relevant (README / CLAUDE.md / docs/ARCHITECTURE.md / docs/workout-analysis.md)
+- [ ] Documentation updated where relevant (README / the guides in docs/ / CLAUDE.md / docs/ARCHITECTURE.md / docs/workout-analysis.md)
 - [ ] No secrets, credentials, or personal health data committed

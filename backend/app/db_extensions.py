@@ -2,7 +2,7 @@
 
 A newer ``timescale/timescaledb`` image ships a newer extension binary, but the
 database keeps the version it has installed until ``ALTER EXTENSION timescaledb
-UPDATE`` runs (README "Updating the database image"). This module does that at
+UPDATE`` runs (docs/operations.md "Updating the database image"). This module does that at
 every container start, before the schema migration (the s6 ``migrate``
 oneshot). Like migration 0027 for telemetry, it acts only when the app's
 database role is a superuser (the compose default) and otherwise logs the

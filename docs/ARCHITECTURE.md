@@ -5,8 +5,8 @@
 >
 > This document records the **architecture and the design decisions**: the
 > *why* behind the code (data model, ingestion contract, analysis methodology,
-> privacy bounds). What is implemented and how to use it lives in the README and
-> the code; this is where the reasons live.
+> privacy bounds). What is implemented and how to use it lives in the README, the
+> guides in `docs/` and the code; this is where the reasons live.
 
 ## 1. Core decisions
 
@@ -16,7 +16,7 @@
 - **LLM:** Ollama on a separate machine with enough memory (≈16–32 GB) as an **optional add-on** for plain-text reports; target class 8–14B (e.g. Qwen 2.5 14B)
 - **Data focus:** activity & training, sleep & recovery, vitals
 - **Privacy:** 100% own hardware, no external calls — the LLM stays local too
-- **Deployment target:** Unraid; the app image should be **public-ready**
+- **Deployment target:** any Docker host; the app image should be **public-ready**
   (LinuxServer virtues: PUID/PGID, `/config`, env config) — see §6
 
 ## 2. Target architecture
@@ -27,7 +27,7 @@
 │  (nightly, JSON POST, with secret header over TLS)     │
 └───────────────────────────┬───────────────────────────┘
                             │  HTTPS (reverse proxy)
-┌─ Always-on server (Docker / Unraid) ────────────────────┐
+┌─ Always-on server (Docker) ─────────────────────────────┐
 │  healthlog  (ONE app container, PID 1 = s6-overlay)     │
 │    ├─ service: uvicorn   → FastAPI ingest, 24/7         │
 │    │     validates, archives raw JSON, writes (upsert)  │
@@ -176,6 +176,7 @@ sleep_sessions (sleep_start TIMESTAMPTZ, sleep_end TIMESTAMPTZ,        -- sleepS
                 sleep_date DATE,         -- HAE `date` = midnight of the wake-up day
                 total_sleep_h, deep_h, core_h, rem_h, awake_h,         -- hours, decimal
                 asleep_h, in_bed_h DOUBLE PRECISION,
+                from_segments BOOLEAN,   -- folded from per-stage segments (exact window)
                 UNIQUE NULLS NOT DISTINCT (sleep_end, source))
 ```
 **Natural key = `(sleep_end, source)` (wake-up identity, migration 0011).**
@@ -186,6 +187,31 @@ wins), while genuinely separate periods (e.g. a nap with a different end) are ke
 `NULLS NOT DISTINCT` keeps replay idempotent even on a rare NULL `sleep_end`. The view
 `sleep_nightly` (migration 0010) additionally reduces to one row per calendar night
 (`sleep_date`) for dashboards/analysis.
+
+**Overlapping same-source sessions (migration 0029, #157).** With *Date range:
+Default* HAE re-sends the previous day on every sync, so a night still in progress
+(or not fully written to HealthKit) at one sync arrives again, complete, at the
+next — ending *later*, so the key keeps both. `store_sleep` therefore also resolves
+overlaps: it loads the stored sessions of the batch's sources that overlap the
+batch, and `resolve_sleep_overlaps` (pure) keeps rows greedily by rank — a row
+folded from segments (`from_segments`) beats an aggregated summary, then the most
+`total_sleep_h`, then the stored row on a tie (a replay never churns). A row
+overlapping a kept one of the same source is dropped: a stored loser is deleted, a
+new one skipped. A separate nap doesn't overlap its night and stays; other sources
+are never compared. Migration 0029 collapsed the overlaps already stored with the
+same rule.
+
+**Aggregated sleep can hide a nap.** HAE's summary runs from the day's first asleep
+moment to its last, so a nap hours after waking is folded into the night (window
+22:10–13:50 for 7.0 h + 1.0 h of sleep). The gap's position is lost, so nothing can
+split it. Two mitigations (`app/sleep_window.py`): readers that need the asleep
+*stretch* — the Body Battery's sleep intervals — cut an aggregated window that
+exceeds `total_sleep_h + awake_h` by more than `SLEEP_WINDOW_SLACK` (1 h) to that
+recorded time from `sleep_start`, and `healthlog audit` counts such sessions. The
+real fix is exporting sleep with *Aggregate Data* off ([`iphone-export.md`](iphone-export.md), *Sleep export*):
+segments carry exact times, and the segment rank lets them replace overlapping
+aggregated rows during the switch. `sleep_nightly`/`sleep_metrics` still read the
+merged row as one night (its efficiency divides by the whole window).
 
 HAE delivers, per night, `sleepStart`/`sleepEnd`/`inBedStart`/`inBedEnd`, the phase
 **hours** (decimal) `deep`/`core`/`rem`/`awake` and `totalSleep` (= `deep+core+rem`);
@@ -556,7 +582,8 @@ Each bucket contributes a balance rate (points/min), dwell-weighted like the str
 summary: awake buckets **drain** above a `neutral` stress level
 (`−drain_rate·(stress−neutral)/(100−neutral)`) and **charge** at/below it
 (`+charge_rate·(neutral−stress)/neutral`); a bucket inside a sleep interval charges
-`+sleep_charge_rate·efficiency`; a workout bucket (`state="active"`) drains
+`+sleep_charge_rate·efficiency` (an aggregated interval holding a merged nap is cut
+to its recorded sleep + awake time, §4.3); a workout bucket (`state="active"`) drains
 `−active_drain_rate`; an `unmeasurable` bucket holds (rate 0, invents nothing).
 Integrated as `level(t) = clamp(level(t−dwell) + rate·dwell, 0, 100)` from a neutral
 `seed_level` at the window's first bucket. Because the integrator is **continuous
@@ -791,7 +818,7 @@ Five workflows with pinned action SHAs:
   secrets (the token also needs write access for the README sync).
 - Least privilege: `test.yml` has `contents: read`; only `dev.yml`/`build.yml` request
   `packages: write` (resp. `contents: write` for the release) on their own jobs.
-- Platform `linux/amd64` (Unraid target); arm64 can be added on demand (§10).
+- Platform `linux/amd64`; arm64 can be added on demand (§10).
 - **Tests block the push:** a red run prevents `:dev`/`:vX.Y.Z` — a broken commit never
   reaches an image.
 

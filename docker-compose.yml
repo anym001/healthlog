@@ -6,7 +6,7 @@
 #
 # The database is not published on the host: it is reachable only by the app
 # over the compose network. Put a TLS reverse proxy in front of port 8000
-# before pointing Health Auto Export at it (see README "Reverse proxy").
+# before pointing Health Auto Export at it (see docs/installation.md "Reverse proxy").
 name: healthlog
 
 services:
@@ -15,7 +15,7 @@ services:
     # the container can't silently change the engine under your data. This
     # tag is the one CI tests against and the docs point to; Dependabot
     # proposes updates within -pg16. After an update, restart healthlog: it
-    # upgrades the extension on start (README "Updating the database image").
+    # upgrades the extension on start (docs/operations.md "Updating the database image").
     image: timescale/timescaledb:2.32.1-pg16
     container_name: healthlog-db
     environment:
