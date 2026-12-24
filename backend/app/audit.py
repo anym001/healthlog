@@ -535,7 +535,7 @@ def _log_report(report: AuditReport) -> None:
         log.warning(
             "sleep: %d of %d session(s) (%s .. %s) span more than %d h beyond their sleep + awake time - "
             "HAE's Aggregate Data folds a later nap into the night's summary, which inflates that night "
-            "and lowers its efficiency. Export sleep with Aggregate Data off (see README, Sleep export)",
+            "and lowers its efficiency. Export sleep with Aggregate Data off (see docs/iphone-export.md, Sleep export)",
             sw.merged,
             sw.sessions,
             sw.first_day,

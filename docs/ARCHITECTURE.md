@@ -5,8 +5,8 @@
 >
 > This document records the **architecture and the design decisions**: the
 > *why* behind the code (data model, ingestion contract, analysis methodology,
-> privacy bounds). What is implemented and how to use it lives in the README and
-> the code; this is where the reasons live.
+> privacy bounds). What is implemented and how to use it lives in the README, the
+> guides in `docs/` and the code; this is where the reasons live.
 
 ## 1. Core decisions
 
@@ -208,7 +208,7 @@ split it. Two mitigations (`app/sleep_window.py`): readers that need the asleep
 *stretch* — the Body Battery's sleep intervals — cut an aggregated window that
 exceeds `total_sleep_h + awake_h` by more than `SLEEP_WINDOW_SLACK` (1 h) to that
 recorded time from `sleep_start`, and `healthlog audit` counts such sessions. The
-real fix is exporting sleep with *Aggregate Data* off (README, *Sleep export*):
+real fix is exporting sleep with *Aggregate Data* off ([`iphone-export.md`](iphone-export.md), *Sleep export*):
 segments carry exact times, and the segment rank lets them replace overlapping
 aggregated rows during the switch. `sleep_nightly`/`sleep_metrics` still read the
 merged row as one night (its efficiency divides by the whole window).
