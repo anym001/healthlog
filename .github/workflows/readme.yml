@@ -1,0 +1,20 @@
+name: README
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  readme:
+    name: README check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the README against the shared style
+        uses: anym001/.github/actions/readme-check@5f881b09a9cce0a8d362213e830d88802cc10b98 # v1.0.0

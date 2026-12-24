@@ -95,7 +95,8 @@ When a change touches the **public surface**, update docs in the *same* PR:
   `docs/configuration.md` (and `backend/config.example.yaml`), `docs/analysis.md`,
   `docs/iphone-export.md`, `docs/narration.md`, `docs/installation.md` or
   `docs/operations.md`;
-- `README.md` stays short: it is mirrored to Docker Hub, which caps descriptions at
+- `README.md`: follow the [README style](https://github.com/anym001/.github/blob/HEAD/docs/readme-style.md); CI checks it.
+  It stays short: it is mirrored to Docker Hub, which caps descriptions at
   25,000 characters, so its links and images must be absolute URLs. The screenshots in
   `docs/screenshots/` show synthetic data; never commit ones with real health data;
 - a data-model, ingestion, or analysis-method change → `docs/ARCHITECTURE.md`
